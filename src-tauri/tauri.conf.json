@@ -1,0 +1,67 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Pass Studio",
+  "mainBinaryName": "pass-studio",
+  "version": "0.1.0",
+  "identifier": "com.studiofamily.passstudio",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Pass Studio",
+        "width": 1240,
+        "height": 800,
+        "minWidth": 860,
+        "minHeight": 560,
+        "center": true,
+        "dragDropEnabled": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost",
+      "dangerousDisableAssetCspModification": [
+        "style-src"
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Utility",
+    "shortDescription": "Password manager and authenticator",
+    "longDescription": "Keep passwords, secure notes and two-factor codes (TOTP) in one encrypted vault file (Argon2id + XChaCha20-Poly1305) — offline, without an account; the file can live in iCloud Drive or OneDrive for a second computer.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["pstudio"],
+        "name": "Pass Studio vault",
+        "description": "Pass Studio vault",
+        "role": "Editor",
+        "mimeType": "application/x-pass-studio"
+      }
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15",
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    }
+  }
+}
