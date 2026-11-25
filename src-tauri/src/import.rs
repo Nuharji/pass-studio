@@ -99,11 +99,19 @@ pub fn host(url: &str) -> Option<String> {
 pub fn same(a: &Entry, b: &Entry) -> bool { a.title == b.title && a.user == b.user && a.pass == b.pass && a.url == b.url && a.kind == b.kind }
 
 /// All entries as CSV (readable by Bitwarden, Chrome and most others). Plain text — the window warns before.
+/// CSV has no column for backup codes: the unused ones go at the end of the notes, so they are not lost.
 pub fn to_csv(entries: &[Entry]) -> String {
     let mut s = String::from("type,folder,name,url,username,password,notes,totp,favorite\n");
     for e in entries {
         let otp = e.otp.as_ref().map(otp::uri).unwrap_or_default();
-        let row = [e.kind.as_str(), &e.folder, &e.title, &e.url, &e.user, &e.pass, &e.notes, &otp, if e.fav { "1" } else { "" }];
+        let mut notes = e.notes.clone();
+        let left: Vec<&str> = e.backup.iter().filter(|b| b.used == 0).map(|b| b.code.as_str()).collect();
+        if !left.is_empty() {
+            if !notes.is_empty() { notes.push_str("\n\n"); }
+            notes.push_str("Backup codes:\n");
+            notes.push_str(&left.join("\n"));
+        }
+        let row = [e.kind.as_str(), &e.folder, &e.title, &e.url, &e.user, &e.pass, &notes, &otp, if e.fav { "1" } else { "" }];
         s += &row.iter().map(|f| quote(f)).collect::<Vec<_>>().join(",");
         s.push('\n');
     }
@@ -149,6 +157,10 @@ mod tests {
         let back = entries_from_csv(&csv).unwrap();
         assert!(same(&back[0], &a), "{:?}", back[0]);
         assert_eq!(back[0].notes, "x\ny");
+        let mut b = Entry { title: "B".into(), ..Default::default() };
+        b.backup = crate::vault::parse_backup("eins\nzwei", &[]);
+        b.backup[0].used = 1;
+        assert!(to_csv(&[b]).contains("\"Backup codes:\nzwei\""), "only the unused ones");
         assert_eq!(back[0].otp.as_ref().unwrap().secret, "JBSWY3DPEHPK3PXP");
         assert!(back[0].fav);
     }

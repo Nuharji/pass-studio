@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+- New: **backup codes** — keep the one-time recovery codes of a site's 2FA with the login: paste them as the site
+  shows them (numbering and columns are understood), show / copy each one, mark it as used; a warning when only two
+  are left. The CSV export puts the unused ones at the end of the notes.
+- New: **attached files** — keep files (recovery keys, scans, certificates …) in an entry, encrypted inside the vault
+  (up to 10 MB each, 50 MB in all); attach with the button or by dropping files on the entry, “Save as …” writes a
+  readable copy (with a warning), remove with the bin.
+
 ## 0.2.0 — 2026-11-17
 - New: theme **Proton** — dark violet-grey with a violet accent, and the app logo in the violet fade of the Proton apps (menu bar, start page, Dock / taskbar).
 - New: layout **Proton** — one calm frame: menu, tool bar, rail and side panels share the frame color without lines, the panels sit on the left, the work area is a rounded sheet inside the frame; roomy, no status bar. Works with every theme.

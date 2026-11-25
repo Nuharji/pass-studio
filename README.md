@@ -13,10 +13,15 @@ controls as the other Studio apps.
   (1–60 min, or when the window is hidden); change the master password
 - **Logins and secure notes** — name, username, password (show / hide, old passwords kept), website, notes, folder,
   favourite; search, categories, folders
+- **Attached files** — files in an entry (recovery keys, scans, certificates …), encrypted in the vault file like
+  everything else; attach from a dialog or by dropping them on the entry, “Save as …” to get one out (up to 10 MB per
+  file, 50 MB in all)
 - **Authenticator (TOTP, RFC 6238)** — six or eight digits, 30 / 60 s, SHA1 / SHA256 / SHA512; from the secret, an
   `otpauth://` link, a **QR code in a screenshot** (file or clipboard) or a **Google Authenticator export**
   (`otpauth-migration://`, several accounts at once); codes with countdown, the next one in the last seconds;
   **QR code for the phone** to move an account to another app
+- **Backup codes** — the one-time recovery codes a site gives for its 2FA, kept with the login (paste them as the
+  site shows them); hidden until shown, copy one, mark it as used; a warning when only two are left
 - **Copying** — username, password, code, address; passwords and codes leave the clipboard again after 10–90 s
 - **Password generator** — length, letters / digits / symbols, no look-alikes, PINs; strength estimate
 - **Security check** — weak, reused and old passwords, logins without 2FA, with a score
@@ -34,7 +39,8 @@ controls as the other Studio apps.
   many entries there are or what they are called.
 - The master password is never stored. **Forgotten = lost** — there is no reset.
 - The window never gets the whole vault: the list has no secrets; a password or note comes only when shown, edited or
-  copied, and the authenticator codes are computed in Rust. Locking drops the key and overwrites the secrets in memory.
+  copied, and the authenticator codes are computed in Rust. Attached files reach the window only as name and size; their
+  content goes from the vault straight to the file the user picks. Locking drops the key and overwrites the secrets in memory.
 - Pass Studio makes no network connections.
 
 ## MCP

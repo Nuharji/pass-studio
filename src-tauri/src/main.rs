@@ -61,6 +61,8 @@ struct Item {
     otp: bool,
     notes: bool,
     issuer: String,
+    /// Attached files.
+    files: usize,
     /// Password strength 0–4 (only when there is one).
     score: u8,
     /// Other entries with the same password.
@@ -79,6 +81,7 @@ fn items(o: &Open) -> Vec<Item> {
         host: import::host(&e.url).unwrap_or_default(), folder: e.folder.clone(), fav: e.fav,
         pass: !e.pass.is_empty(), otp: e.otp.is_some(), notes: !e.notes.trim().is_empty(),
         issuer: e.otp.as_ref().map(|o| o.issuer.clone()).unwrap_or_default(),
+        files: e.files.len(),
         score: if e.pass.is_empty() { 0 } else { gen::strength(&e.pass).score },
         reused: if e.pass.is_empty() { 0 } else { es.iter().filter(|x| x.id != e.id && x.pass == e.pass).count() },
         age: (now - e.history.first().map(|h| h.until).unwrap_or(e.created)).max(0) / 86_400_000,
@@ -183,7 +186,7 @@ async fn change_password(state: State<'_, Vault>, old: String, new: String) -> R
 /// One entry with its secrets (to show or edit it).
 #[tauri::command]
 fn entry_get(state: State<Vault>, id: String) -> Result<Entry, String> {
-    with(&state, |o| o.find(&id).cloned().ok_or_else(|| "gone".to_string()))
+    with(&state, |o| o.find(&id).map(Entry::without_data).ok_or_else(|| "gone".to_string()))
 }
 
 #[derive(Serialize)]
@@ -198,6 +201,8 @@ struct Saved {
 fn entry_save(state: State<Vault>, entry: Entry) -> Result<Saved, String> {
     with(&state, |o| {
         let mut e = entry;
+        // Files are changed by file_attach / file_delete only (the window never has their content).
+        e.files.clear();
         if let Some(x) = e.otp.as_mut() { x.secret = otp::clean_secret(&x.secret).ok_or("otp-bad")?; }
         if e.title.trim().is_empty() { e.title = import::host(&e.url).unwrap_or_else(|| e.user.clone()); }
         let id = o.put(e);
@@ -218,6 +223,53 @@ fn entry_fav(state: State<Vault>, id: String, fav: bool) -> Result<Vec<Item>, St
         let mut e = o.find(&id).cloned().ok_or("gone")?;
         e.fav = fav;
         o.put(e);
+        o.save()?;
+        Ok(items(o))
+    })
+}
+
+/* ---------- Attached files ---------- */
+
+/// Puts files into an entry: the given paths (dropped on the window) or, without paths, the ones picked in a dialog.
+/// None: the dialog was cancelled.
+#[tauri::command]
+async fn file_attach(app: AppHandle, state: State<'_, Vault>, id: String, paths: Option<Vec<String>>) -> Result<Option<Vec<Item>>, String> {
+    let paths: Vec<PathBuf> = match paths {
+        Some(p) => p.into_iter().map(PathBuf::from).collect(),
+        None => match shared::file_dialog(&app).blocking_pick_files() {
+            Some(list) => list.into_iter().filter_map(|f| f.into_path().ok()).collect(),
+            None => return Ok(None),
+        },
+    };
+    let mut files = Vec::new();
+    for p in paths.iter().filter(|p| p.is_file()) {
+        let len = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+        if len > vault::MAX_FILE { return Err("file-too-big".into()); }
+        let bytes = Zeroizing::new(std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?);
+        files.push((p.to_string_lossy().into_owned(), bytes));
+    }
+    if files.is_empty() { return Ok(None); }
+    with(&state, |o| {
+        for (name, bytes) in &files { o.attach(&id, name, bytes)?; }
+        o.save()?;
+        Ok(Some(items(o)))
+    })
+}
+
+/// Writes an attached file out where the user chooses (it is readable there). The path, or None when cancelled.
+#[tauri::command]
+async fn file_save(app: AppHandle, state: State<'_, Vault>, id: String, file: String) -> Result<Option<String>, String> {
+    let (name, bytes) = with(&state, |o| o.file(&id, &file))?;
+    let Some(f) = shared::file_dialog(&app).set_file_name(&name).blocking_save_file() else { return Ok(None) };
+    let p = f.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&p, &bytes[..]).map_err(|e| format!("{}: {e}", p.display()))?;
+    Ok(Some(p.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+fn file_delete(state: State<Vault>, id: String, file: String) -> Result<Vec<Item>, String> {
+    with(&state, |o| {
+        if !o.detach(&id, &file) { return Err("gone".into()); }
         o.save()?;
         Ok(items(o))
     })
@@ -503,6 +555,9 @@ fn main() {
             entry_save,
             entry_delete,
             entry_fav,
+            file_attach,
+            file_save,
+            file_delete,
             otp_codes,
             otp_parse,
             otp_qr,

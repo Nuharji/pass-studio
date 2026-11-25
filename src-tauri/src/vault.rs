@@ -79,6 +79,36 @@ pub struct OldPass {
     pub until: i64,
 }
 
+/// A file kept in an entry (a recovery key, a scan, a certificate …) — encrypted with the rest of the vault.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Attachment {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub added: i64,
+    /// The content, base64. Left out when the window gets the entry (it asks for one file when it is saved).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub data: String,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// Limits: the whole vault is encrypted (and synced) as one block on every save.
+pub const MAX_FILE: u64 = 10 * 1024 * 1024;
+pub const MAX_FILES: u64 = 50 * 1024 * 1024;
+
+impl Entry {
+    /// The entry for the window: the files without their content.
+    pub fn without_data(&self) -> Entry {
+        let mut e = self.clone();
+        for f in &mut e.files { f.data.zeroize(); }
+        e
+    }
+}
+
 /// One entry. Unknown fields (from a newer version) are kept as they are.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Entry {
@@ -104,6 +134,9 @@ pub struct Entry {
     pub otp: Option<Otp>,
     #[serde(default)]
     pub history: Vec<OldPass>,
+    /// Attached files. Only `attach` / `detach` change them: what the window sends back is ignored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<Attachment>,
     #[serde(default)]
     pub created: i64,
     #[serde(default)]
@@ -120,6 +153,7 @@ impl Entry {
         self.notes.zeroize();
         if let Some(o) = self.otp.as_mut() { o.secret.zeroize(); }
         for h in &mut self.history { h.pass.zeroize(); }
+        for f in &mut self.files { f.data.zeroize(); }
     }
 }
 
@@ -353,6 +387,7 @@ impl Open {
             Some(x) => {
                 e.created = x.created;
                 e.history = std::mem::take(&mut x.history);
+                e.files = std::mem::take(&mut x.files);
                 if !x.pass.is_empty() && x.pass != e.pass {
                     e.history.insert(0, OldPass { pass: x.pass.clone(), until: t });
                     e.history.truncate(10);
@@ -362,6 +397,36 @@ impl Open {
             None => { e.created = t; self.vault.entries.push(e.clone()); }
         }
         e.id.clone()
+    }
+
+    /// Adds a file to an entry. Errors: "gone", "file-too-big" (over 10 MiB), "files-too-big" (all files over 50 MiB).
+    pub fn attach(&mut self, id: &str, name: &str, bytes: &[u8]) -> Result<String, String> {
+        let size = bytes.len() as u64;
+        if size > MAX_FILE { return Err("file-too-big".into()); }
+        let total: u64 = self.vault.entries.iter().flat_map(|e| &e.files).map(|f| f.size).sum();
+        if total + size > MAX_FILES { return Err("files-too-big".into()); }
+        let e = self.vault.entries.iter_mut().find(|e| e.id == id).ok_or("gone")?;
+        let name = Path::new(name).file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "file".into());
+        let fid = new_id();
+        e.files.push(Attachment { id: fid.clone(), name, size, added: now(), data: b64(bytes), extra: Map::new() });
+        e.updated = now();
+        Ok(fid)
+    }
+
+    /// Removes a file from an entry.
+    pub fn detach(&mut self, id: &str, file: &str) -> bool {
+        let Some(e) = self.vault.entries.iter_mut().find(|e| e.id == id) else { return false };
+        let Some(k) = e.files.iter().position(|f| f.id == file) else { return false };
+        let mut f = e.files.remove(k);
+        f.data.zeroize();
+        e.updated = now();
+        true
+    }
+
+    /// A file's name and content.
+    pub fn file(&self, id: &str, file: &str) -> Result<(String, Zeroizing<Vec<u8>>), String> {
+        let f = self.find(id).ok_or("gone")?.files.iter().find(|f| f.id == file).ok_or("gone")?;
+        Ok((f.name.clone(), Zeroizing::new(unb64(&f.data)?)))
     }
 
     pub fn remove(&mut self, id: &str) -> bool {
@@ -486,6 +551,36 @@ mod tests {
         a.put(entry("X", "x"));
         assert_eq!(a.save().err().unwrap(), "changed-elsewhere");
         assert!(unlock(&p, "neues pw").is_ok());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn attachments() {
+        let d = dir("files");
+        let p = d.join("v.pstudio");
+        let mut v = create(&p, "pw", FAST).unwrap();
+        let id = v.put(entry("Bank", "1"));
+        let content = b"Wiederherstellungsschluessel 1234-5678".to_vec();
+        let fid = v.attach(&id, "/Users/x/Schlüssel.txt", &content).unwrap();
+        assert_eq!(v.attach("nope", "a", b"x").err().unwrap(), "gone");
+        assert_eq!(v.attach(&id, "big", &vec![0; MAX_FILE as usize + 1]).err().unwrap(), "file-too-big");
+        v.save().unwrap();
+        assert!(!std::fs::read_to_string(&p).unwrap().contains("Schl"), "names are encrypted too");
+        let mut o = unlock(&p, "pw").unwrap();
+        let (name, bytes) = o.file(&id, &fid).unwrap();
+        assert_eq!((name.as_str(), &bytes[..]), ("Schlüssel.txt", &content[..]));
+        // The window gets no content, and what it sends back doesn't change the files.
+        let e = o.find(&id).unwrap().without_data();
+        assert_eq!(e.files.len(), 1);
+        assert!(e.files[0].data.is_empty() && e.files[0].size == content.len() as u64);
+        let mut back = e.clone();
+        back.files.clear();
+        back.title = "Bank 2".into();
+        o.put(back);
+        assert_eq!(o.file(&id, &fid).unwrap().1.len(), content.len());
+        assert!(o.detach(&id, &fid));
+        assert!(!o.detach(&id, &fid));
+        assert!(o.find(&id).unwrap().files.is_empty());
         let _ = std::fs::remove_dir_all(d);
     }
 

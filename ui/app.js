@@ -251,7 +251,7 @@ function renderList() {
 }
 const emptyHtml = (text, acts) => `<div class="empty"><p>${esc(text)}</p><p class="empty-actions">${acts.map(([a, c]) => `<button class="btn-sm${c ? ' ' + c : ''}" data-act="${a}">${esc(t('a.' + a))}</button>`).join(' ')}</p></div>`;
 function rowHtml(i, extra = '') {
-  const tags = (i.fav ? `<span class="star">${ICONS.starFill}</span>` : '') + (i.otp ? `<span title="${esc(t('list.has2fa'))}">${ICONS.clock}</span>` : '') + (i.kind === 'note' ? ICONS.note : '');
+  const tags = (i.fav ? `<span class="star">${ICONS.starFill}</span>` : '') + (i.otp ? `<span title="${esc(t('list.has2fa'))}">${ICONS.clock}</span>` : '') + (i.files ? `<span title="${esc(t('list.hasFiles'))}">${ICONS.clip}</span>` : '') + (i.kind === 'note' ? ICONS.note : '');
   return `<div class="row${i.id === selId ? ' sel' : ''}" data-id="${esc(i.id)}">${avatar(i)}<div class="txt"><div class="ttl">${esc(i.title)}</div>
     <div class="sub">${esc(i.kind === 'note' ? t('kind.note') : i.user || i.host || '—')}</div></div>${extra}<div class="tags">${tags}</div></div>`;
 }
@@ -323,19 +323,51 @@ function renderDetail() {
   }
   let warn = '';
   if (i.pass && (isWeak(i) || i.reused)) warn = `<div class="warnbox">${esc([isWeak(i) ? t('detail.weak') : '', i.reused ? t('detail.reused', {n: i.reused}) : ''].filter(Boolean).join(' '))}</div>`;
+  /* Attached files: name and size here; the content stays in Rust until one is saved somewhere. */
+  const fl = e.files || [];
+  const files = fl.length ? `<div class="fieldset">${fl.map(x => `<div class="f"><span class="ficon">${ICONS.clip}</span><div class="grow"><div class="val">${esc(x.name)}</div><div class="lab">${esc(fmtSize(x.size))} · ${esc(fmtDate(x.added))}</div></div>
+      <button class="ibtn" data-file-save="${esc(x.id)}" title="${esc(t('files.save'))}">${ICONS.download}</button><button class="ibtn" data-file-del="${esc(x.id)}" title="${esc(t('files.delete'))}">${ICONS.trash}</button></div>`).join('')}</div>` : '';
   const notes = e.notes ? `<div class="fieldset">${f(t('field.notes'), e.kind === 'note' && !shown.has('notes') ? `<span class="hint">${esc(t('detail.notesHidden'))}</span>` : `<div class="val notes">${esc(e.notes)}</div>`,
     (e.kind === 'note' ? btn('toggleNotes', shown.has('notes') ? 'eyeOff' : 'eye', t(shown.has('notes') ? 'detail.hide' : 'detail.show')) : '') + `<button class="ibtn" data-copy-field="notes" title="${esc(t('a.copyNotes'))}">${ICONS.copy}</button>`)}</div>` : '';
   box.innerHTML = `<div class="detail"><div class="d-head">${avatar(i, true)}<div class="flex"><h2>${esc(e.title)}</h2><div class="sub">${esc(e.kind === 'note' ? t('kind.note') : i.host || t('kind.login'))}${e.folder ? ' · ' + esc(e.folder) : ''}</div></div>
     <button class="ibtn" data-act="toggleFav" title="${esc(tip('toggleFav'))}">${e.fav ? ICONS.starFill : ICONS.star}</button></div>
     <div class="d-actions"><button class="btn-sm primary" data-act="editEntry">${esc(t('a.editEntry'))}</button>${e.otp ? `<button class="btn-sm" data-act="showQr">${esc(t('a.showQr'))}</button>` : ''}
-    ${e.history && e.history.length ? `<button class="btn-sm" data-act="showHistory">${esc(t('a.showHistory'))} (${e.history.length})</button>` : ''}<span class="flex"></span><button class="btn-sm" data-act="deleteEntry">${esc(t('a.deleteEntry'))}</button></div>
-    ${warn}${rows ? `<div class="fieldset">${rows}</div>` : ''}${notes}
+    ${e.history && e.history.length ? `<button class="btn-sm" data-act="showHistory">${esc(t('a.showHistory'))} (${e.history.length})</button>` : ''}<button class="btn-sm" data-act="attachFile" title="${esc(t('files.hint'))}">${esc(t('a.attachFile'))}</button><span class="flex"></span><button class="btn-sm" data-act="deleteEntry">${esc(t('a.deleteEntry'))}</button></div>
+    ${warn}${rows ? `<div class="fieldset">${rows}</div>` : ''}${notes}${files}
     <div class="d-meta">${esc(t('detail.created', {d: fmtDate(e.created)}))}<br>${esc(t('detail.updated', {d: fmtDate(e.updated)}))}${i.pass ? `<br>${esc(t('detail.strength'))}: ${esc(t('strength.' + i.score))}` : ''}</div></div>`;
   paintCodes(); syncDisabled();
 }
 $('#detail').addEventListener('click', e => {
   const c = e.target.closest('[data-copy-field]'); if (c) copyField(c.dataset.copyField);
+  const fs = e.target.closest('[data-file-save]'); if (fs) saveFile(fs.dataset.fileSave);
+  const fd = e.target.closest('[data-file-del]'); if (fd) deleteFile(fd.dataset.fileDel);
 });
+/* Attached files: in from a dialog or dropped paths, out with "Save as" (readable there), or removed. */
+const fmtSize = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+async function attachFiles(paths) {
+  const i = sel(); if (!i || mode !== 'view') return;
+  try {
+    const r = await invoke('file_attach', {id: i.id, paths: paths || null});
+    if (!r) return;
+    items = r; entry = await invoke('entry_get', {id: i.id});
+    renderList(); renderDetail(); toast(t('toast.attached'));
+  } catch (e) { toast(errText(e)); }
+}
+async function saveFile(fid) {
+  const x = entry && (entry.files || []).find(f => f.id === fid); if (!x) return;
+  if (!await ask(t('confirm.fileSave', {name: x.name}), t('confirm.fileSaveOk'))) return;
+  try { if (await invoke('file_save', {id: entry.id, file: fid})) toast(t('toast.fileSaved')); }
+  catch (e) { toast(errText(e)); }
+}
+async function deleteFile(fid) {
+  const x = entry && (entry.files || []).find(f => f.id === fid); if (!x) return;
+  if (!await ask(t('confirm.fileDelete', {name: x.name}), t('confirm.fileDeleteOk'))) return;
+  try {
+    items = await invoke('file_delete', {id: entry.id, file: fid});
+    entry = await invoke('entry_get', {id: entry.id});
+    renderList(); renderDetail(); toast(t('toast.fileDeleted'));
+  } catch (e) { toast(errText(e)); }
+}
 /* Passwords with digits and symbols in their own colors (easier to read out). */
 const colorPw = p => `<span class="pw mono">${[...p].map(ch => /\d/.test(ch) ? `<span class="d">${esc(ch)}</span>` : /[A-Za-z]/.test(ch) ? esc(ch) : `<span class="s">${esc(ch)}</span>`).join('')}</span>`;
 
@@ -650,7 +682,7 @@ const A = {
   openSite: () => { const i = sel(); if (i && i.url) invoke('open_url', {url: i.url}).catch(e => toast(errText(e))); },
   togglePass: () => { shown.has('pass') ? shown.delete('pass') : shown.add('pass'); renderDetail(); },
   toggleNotes: () => { shown.has('notes') ? shown.delete('notes') : shown.add('notes'); renderDetail(); },
-  showQr: () => showQr(), showHistory: () => showHistory(),
+  showQr: () => showQr(), showHistory: () => showHistory(), attachFile: () => attachFiles(),
   search: () => { const q = $('#q'); q.focus(); q.select(); },
   generator: () => openGenerator(null),
   addCode: () => addCodeDialog(),
@@ -684,7 +716,7 @@ const A = {
 // Menu items: [action, shortcut, checked(), fixed, more keys]; '-' separator, '#key' section label (as in every Studio app).
 const MENUS = [
   ['file', [['newVault'], ['openVault', 'Ctrl+O'], ['lock', 'Ctrl+L'], '-', ['importCsv', 'Ctrl+I'], ['addCode'], ['qrFromClipboard'], ['qrFromFile'], '-', ['exportCsv'], '-', ['changePassword'], ['revealVault']]],
-  ['edit', [['newLogin', 'Ctrl+N'], ['newNote', 'Ctrl+Shift+N'], ['editEntry', 'Ctrl+E'], ['deleteEntry', 'Delete', null, false, ['Backspace']], ['toggleFav', 'Ctrl+D'], '-',
+  ['edit', [['newLogin', 'Ctrl+N'], ['newNote', 'Ctrl+Shift+N'], ['editEntry', 'Ctrl+E'], ['deleteEntry', 'Delete', null, false, ['Backspace']], ['toggleFav', 'Ctrl+D'], ['attachFile'], '-',
     ['copyUser', 'Ctrl+B'], ['copyPass', 'Ctrl+Shift+C'], ['copyCode', 'Ctrl+Shift+K'], ['openSite', 'Ctrl+Shift+O'], '-', ['search', 'Ctrl+F'], ['generator', 'Ctrl+G']]],
   ['view', [['viewAll', 'Ctrl+1', () => view === 'all'], ['viewFav', 'Ctrl+2', () => view === 'fav'], ['viewLogins', 'Ctrl+3', () => view === 'logins'], ['viewNotes', 'Ctrl+4', () => view === 'notes'],
     ['viewCodes', 'Ctrl+5', () => view === 'codes'], ['viewSecurity', 'Ctrl+6', () => view === 'security'], '-',
@@ -703,7 +735,7 @@ const NEEDS = {
   changePassword: unlocked, revealVault: unlocked,
   newLogin: unlocked, newNote: unlocked, editEntry: hasSel, deleteEntry: hasSel, toggleFav: hasSel,
   copyUser: () => hasSel() && !!sel().user, copyPass: () => hasSel() && sel().pass, copyCode: () => hasSel() && sel().otp,
-  openSite: () => hasSel() && !!sel().url, togglePass: hasSel, toggleNotes: hasSel, showQr: () => hasSel() && sel().otp, showHistory: hasSel,
+  openSite: () => hasSel() && !!sel().url, togglePass: hasSel, toggleNotes: hasSel, showQr: () => hasSel() && sel().otp, showHistory: hasSel, attachFile: hasSel,
   search: unlocked, generator: () => !!invoke,
   viewAll: unlocked, viewFav: unlocked, viewLogins: unlocked, viewNotes: unlocked, viewCodes: unlocked, viewSecurity: unlocked
 };
@@ -776,6 +808,8 @@ const ICONS = {
   side: SV('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>'),
   gear: SV('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   help: SV('<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/>'),
+  clip: SV('<path d="m20 11.5-8.1 8.1a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7"/>'),
+  download: SV('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
   x: SV('<path d="M6 6l12 12M18 6 6 18"/>')
 };
 function makeBtn(act, html, cls = '') {
@@ -959,7 +993,9 @@ window.addEventListener('keydown', e => {
 /* ================= Files from outside, right-click, focus ================= */
 if (window.__TAURI__) window.__TAURI__.event.listen('tauri://drag-drop', ev => {
   const p = ((ev.payload && ev.payload.paths) || []).filter(x => /\.pstudio$/i.test(x));
-  if (p.length) openVault(p[0]); else toast(t('toast.dropVault'));
+  if (p.length) openVault(p[0]);
+  else if (hasSel() && ev.payload.paths.length) attachFiles(ev.payload.paths);   // files dropped on an open entry
+  else toast(t('toast.dropVault'));
 });
 {
   const item = (act, label) => ({id: act, label: label || t('a.' + act), accel: keyOf(act) || null, enabled: allowed(act)});
