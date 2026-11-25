@@ -109,6 +109,38 @@ impl Entry {
     }
 }
 
+/// A backup (recovery) code a site gave for when the authenticator is lost. Each works once: `used` marks it spent.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct BackupCode {
+    pub code: String,
+    /// When it was used (ms), 0 = still unused.
+    #[serde(default)]
+    pub used: i64,
+}
+
+/// The backup codes in a pasted text: one per line (or separated by commas, semicolons, tabs or wide spaces, as
+/// sites show them in columns). Headings ending in ":" and numbering like "1." or "-" in front are dropped, doubles
+/// are left out. A code that was already there keeps its "used" mark.
+pub fn parse_backup(text: &str, old: &[BackupCode]) -> Vec<BackupCode> {
+    let mut out: Vec<BackupCode> = Vec::new();
+    for line in text.lines() {
+        let line = line.replace(['\t', ',', ';', '|'], "  ");
+        for part in line.split("  ") {
+            let mut c = part.trim();
+            // "1." / "2)" / "-" / "•" in front of a code.
+            if let Some((n, rest)) = c.split_once(['.', ')']) {
+                if !n.is_empty() && n.len() <= 2 && n.chars().all(|ch| ch.is_ascii_digit()) && rest.starts_with(' ') { c = rest.trim(); }
+            }
+            c = c.trim_start_matches(['-', '*', '•', '·']).trim();
+            // A heading like "Your backup codes:" is no code.
+            if c.is_empty() || c.ends_with(':') || out.iter().any(|b| b.code == c) { continue; }
+            let used = old.iter().find(|b| b.code == c).map(|b| b.used).unwrap_or(0);
+            out.push(BackupCode { code: c.to_string(), used });
+        }
+    }
+    out
+}
+
 /// One entry. Unknown fields (from a newer version) are kept as they are.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Entry {
@@ -134,6 +166,9 @@ pub struct Entry {
     pub otp: Option<Otp>,
     #[serde(default)]
     pub history: Vec<OldPass>,
+    /// Backup codes for the second factor.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub backup: Vec<BackupCode>,
     /// Attached files. Only `attach` / `detach` change them: what the window sends back is ignored.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<Attachment>,
@@ -154,7 +189,11 @@ impl Entry {
         if let Some(o) = self.otp.as_mut() { o.secret.zeroize(); }
         for h in &mut self.history { h.pass.zeroize(); }
         for f in &mut self.files { f.data.zeroize(); }
+        for b in &mut self.backup { b.code.zeroize(); }
     }
+
+    /// How many backup codes are still unused.
+    pub fn backup_left(&self) -> usize { self.backup.iter().filter(|b| b.used == 0).count() }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -581,6 +620,28 @@ mod tests {
         assert!(o.detach(&id, &fid));
         assert!(!o.detach(&id, &fid));
         assert!(o.find(&id).unwrap().files.is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn backup_codes() {
+        let text = "Your backup codes:\n1. 1234 5678    2. 8765 4321\n- abcd-efgh\nabcd-efgh\n\n  x1y2z3, q9w8e7 ";
+        let old = [BackupCode { code: "8765 4321".into(), used: 5 }];
+        let b = parse_backup(text, &old);
+        let codes: Vec<&str> = b.iter().map(|b| b.code.as_str()).collect();
+        assert_eq!(codes, ["1234 5678", "8765 4321", "abcd-efgh", "x1y2z3", "q9w8e7"]);
+        assert_eq!(b[1].used, 5, "a used code stays used");
+        let d = dir("backup");
+        let p = d.join("v.pstudio");
+        let mut v = create(&p, "pw", FAST).unwrap();
+        let id = v.put(Entry { title: "A".into(), backup: parse_backup("aaa\nbbb", &[]), ..Default::default() });
+        v.save().unwrap();
+        let o = unlock(&p, "pw").unwrap();
+        assert_eq!(o.find(&id).unwrap().backup.len(), 2);
+        assert_eq!(o.find(&id).unwrap().backup_left(), 2);
+        assert!(!std::fs::read_to_string(&p).unwrap().contains("bbb"));
+        // Entries without codes don't get an empty list in the file (older versions read it the same).
+        assert!(!serde_json::to_string(&entry("x", "y")).unwrap().contains("backup"));
         let _ = std::fs::remove_dir_all(d);
     }
 

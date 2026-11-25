@@ -323,6 +323,14 @@ function renderDetail() {
   }
   let warn = '';
   if (i.pass && (isWeak(i) || i.reused)) warn = `<div class="warnbox">${esc([isWeak(i) ? t('detail.weak') : '', i.reused ? t('detail.reused', {n: i.reused}) : ''].filter(Boolean).join(' '))}</div>`;
+  if (i.backup_total && i.backup <= 2) warn += `<div class="warnbox">${esc(t(i.backup ? 'detail.backupLow' : 'detail.backupNone', {n: i.backup}))}</div>`;
+  /* Backup codes: hidden until the eye is clicked; each can be copied and marked as used. */
+  const bk = e.backup || [], bkOn = shown.has('backup');
+  const backup = bk.length ? `<div class="fieldset">${f(t('field.backup'), `<span class="hint">${esc(t('detail.backupLeft', {n: i.backup, m: i.backup_total}))}${bkOn ? '' : ' — ' + esc(t('detail.backupHidden'))}</span>`,
+    btn('toggleBackup', bkOn ? 'eyeOff' : 'eye', t(bkOn ? 'detail.hide' : 'detail.show')))}
+    ${bkOn ? bk.map((b, k) => `<div class="f bk${b.used ? ' used' : ''}"><div class="grow"><div class="val mono">${esc(b.code)}</div>${b.used ? `<div class="lab">${esc(t('detail.backupUsed', {d: fmtDate(b.used)}))}</div>` : ''}</div>
+      <button class="ibtn" data-bk-use="${k}" title="${esc(t(b.used ? 'a.backupUnuse' : 'a.backupUse'))}">${ICONS[b.used ? 'undo' : 'check']}</button>
+      <button class="ibtn" data-copy-field="backup:${k}" title="${esc(t('a.copyBackup'))}"${b.used ? ' disabled' : ''}>${ICONS.copy}</button></div>`).join('') : ''}</div>` : '';
   /* Attached files: name and size here; the content stays in Rust until one is saved somewhere. */
   const fl = e.files || [];
   const files = fl.length ? `<div class="fieldset">${fl.map(x => `<div class="f"><span class="ficon">${ICONS.clip}</span><div class="grow"><div class="val">${esc(x.name)}</div><div class="lab">${esc(fmtSize(x.size))} · ${esc(fmtDate(x.added))}</div></div>
@@ -333,15 +341,26 @@ function renderDetail() {
     <button class="ibtn" data-act="toggleFav" title="${esc(tip('toggleFav'))}">${e.fav ? ICONS.starFill : ICONS.star}</button></div>
     <div class="d-actions"><button class="btn-sm primary" data-act="editEntry">${esc(t('a.editEntry'))}</button>${e.otp ? `<button class="btn-sm" data-act="showQr">${esc(t('a.showQr'))}</button>` : ''}
     ${e.history && e.history.length ? `<button class="btn-sm" data-act="showHistory">${esc(t('a.showHistory'))} (${e.history.length})</button>` : ''}<button class="btn-sm" data-act="attachFile" title="${esc(t('files.hint'))}">${esc(t('a.attachFile'))}</button><span class="flex"></span><button class="btn-sm" data-act="deleteEntry">${esc(t('a.deleteEntry'))}</button></div>
-    ${warn}${rows ? `<div class="fieldset">${rows}</div>` : ''}${notes}${files}
+    ${warn}${rows ? `<div class="fieldset">${rows}</div>` : ''}${backup}${notes}${files}
     <div class="d-meta">${esc(t('detail.created', {d: fmtDate(e.created)}))}<br>${esc(t('detail.updated', {d: fmtDate(e.updated)}))}${i.pass ? `<br>${esc(t('detail.strength'))}: ${esc(t('strength.' + i.score))}` : ''}</div></div>`;
   paintCodes(); syncDisabled();
 }
 $('#detail').addEventListener('click', e => {
   const c = e.target.closest('[data-copy-field]'); if (c) copyField(c.dataset.copyField);
+  const u = e.target.closest('[data-bk-use]'); if (u) useBackup(+u.dataset.bkUse);
   const fs = e.target.closest('[data-file-save]'); if (fs) saveFile(fs.dataset.fileSave);
   const fd = e.target.closest('[data-file-del]'); if (fd) deleteFile(fd.dataset.fileDel);
 });
+/* Marks a backup code as used (after logging in with it) or unused again. */
+async function useBackup(k) {
+  const b = entry && entry.backup && entry.backup[k]; if (!b) return;
+  try {
+    const r = await invoke('backup_use', {id: entry.id, index: k, used: !b.used});
+    items = r.items; entry = await invoke('entry_get', {id: entry.id});
+    if (r.merged) toast(t('toast.merged', {n: r.merged}));
+    renderSide(); renderList(); renderDetail();
+  } catch (e) { toast(errText(e)); }
+}
 /* Attached files: in from a dialog or dropped paths, out with "Save as" (readable there), or removed. */
 const fmtSize = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
 async function attachFiles(paths) {
@@ -378,10 +397,11 @@ function startEdit(kind) {
   if (kind) {
     mode = 'new'; selId = null; entry = null;
     $$('#listBox [data-id]').forEach(el => el.classList.remove('sel'));
-    draft = {id: '', kind, title: '', user: '', pass: '', url: '', notes: '', folder: view.startsWith('folder:') ? view.slice(7) : '', fav: view === 'fav', otp: null};
+    draft = {id: '', kind, title: '', user: '', pass: '', url: '', notes: '', folder: view.startsWith('folder:') ? view.slice(7) : '', fav: view === 'fav', otp: null, backup: []};
   } else {
     if (!entry) return;
     mode = 'edit'; draft = JSON.parse(JSON.stringify(entry));
+    if (!draft.backup) draft.backup = [];
   }
   formDirty = false;
   if (!settings.dock) { settings.dock = true; applySettings(); }
@@ -397,7 +417,9 @@ function renderForm() {
     ${note ? '' : inp('fUser', 'user', t('field.user'), 'text') + inp('fPass', 'pass', t('field.pass'), 'password', ib('fEye', 'eye', t('detail.show')) + ib('fGen', 'dice', t('a.generator'))) + '<div class="strength" id="fStrength"></div>'
       + inp('fUrl', 'url', t('field.url'))
       + `<label class="lbl" for="fOtp">${esc(t('field.otp'))}</label><div class="inrow"><input class="field-in mono" id="fOtp" placeholder="${esc(t('form.otpPlaceholder'))}" value="${esc(d.otp ? d.otp.secret : '')}" autocomplete="off" spellcheck="false">
-        ${ib('fQrClip', 'paste', t('a.qrFromClipboard'))}${ib('fQrFile', 'image', t('a.qrFromFile'))}</div><div id="fOtpInfo"></div>`}
+        ${ib('fQrClip', 'paste', t('a.qrFromClipboard'))}${ib('fQrFile', 'image', t('a.qrFromFile'))}</div><div id="fOtpInfo"></div>`
+      + `<label class="lbl" for="fBackup">${esc(t('field.backup'))}</label><textarea id="fBackup" class="mono" spellcheck="false" rows="3" placeholder="${esc(t('form.backupPlaceholder'))}">${esc(d.backup.map(b => b.code).join('\n'))}</textarea>
+        <p class="hint" style="margin:4px 0 0">${esc(t('form.backupHint'))}</p>`}
     <label class="lbl" for="fNotes">${esc(t(note ? 'field.content' : 'field.notes'))}</label><textarea id="fNotes" data-k="notes" spellcheck="${note}" rows="${note ? 12 : 4}">${esc(d.notes)}</textarea>
     <label class="lbl" for="fFolder">${esc(t('field.folder'))}</label><input class="field-in" id="fFolder" data-k="folder" list="folderList" value="${esc(d.folder)}" placeholder="${esc(t('form.noFolder'))}">
     <datalist id="folderList">${folders().map(f => `<option value="${esc(f)}">`).join('')}</datalist>
@@ -475,6 +497,7 @@ async function saveDraft() {
   if (!d.title.trim() && !d.url.trim() && !d.user.trim()) return err.textContent = t('form.needTitle');
   const out = {...d, title: d.title.trim(), user: d.user.trim(), url: d.url.trim(), folder: d.folder.trim()};
   if (!out.otp) out.otp = null;
+  const bkIn = $('#fBackup');
   try {
     const r = await invoke('entry_save', {entry: out});
     items = r.items; formDirty = false; mode = 'view';
@@ -514,8 +537,8 @@ async function copyField(field, id = selId) {
   if (!id || !invoke) return;
   try {
     await invoke('copy_field', {id, field, clear: settings.clearSec});
-    const secret = ['pass', 'otp', 'notes'].includes(field);
-    toast(t('toast.copied.' + field) + (secret && settings.clearSec ? ' ' + t('toast.clears', {n: settings.clearSec}) : ''));
+    const secret = ['pass', 'otp', 'notes'].includes(field) || field.startsWith('backup:');
+    toast(t('toast.copied.' + field.split(':')[0]) + (secret && settings.clearSec ? ' ' + t('toast.clears', {n: settings.clearSec}) : ''));
     clipNote(secret);
   } catch (e) { toast(errText(e)); }
 }
@@ -682,6 +705,7 @@ const A = {
   openSite: () => { const i = sel(); if (i && i.url) invoke('open_url', {url: i.url}).catch(e => toast(errText(e))); },
   togglePass: () => { shown.has('pass') ? shown.delete('pass') : shown.add('pass'); renderDetail(); },
   toggleNotes: () => { shown.has('notes') ? shown.delete('notes') : shown.add('notes'); renderDetail(); },
+  toggleBackup: () => { shown.has('backup') ? shown.delete('backup') : shown.add('backup'); renderDetail(); },
   showQr: () => showQr(), showHistory: () => showHistory(), attachFile: () => attachFiles(),
   search: () => { const q = $('#q'); q.focus(); q.select(); },
   generator: () => openGenerator(null),
@@ -735,7 +759,7 @@ const NEEDS = {
   changePassword: unlocked, revealVault: unlocked,
   newLogin: unlocked, newNote: unlocked, editEntry: hasSel, deleteEntry: hasSel, toggleFav: hasSel,
   copyUser: () => hasSel() && !!sel().user, copyPass: () => hasSel() && sel().pass, copyCode: () => hasSel() && sel().otp,
-  openSite: () => hasSel() && !!sel().url, togglePass: hasSel, toggleNotes: hasSel, showQr: () => hasSel() && sel().otp, showHistory: hasSel, attachFile: hasSel,
+  openSite: () => hasSel() && !!sel().url, togglePass: hasSel, toggleNotes: hasSel, toggleBackup: hasSel, showQr: () => hasSel() && sel().otp, showHistory: hasSel, attachFile: hasSel,
   search: unlocked, generator: () => !!invoke,
   viewAll: unlocked, viewFav: unlocked, viewLogins: unlocked, viewNotes: unlocked, viewCodes: unlocked, viewSecurity: unlocked
 };
@@ -790,6 +814,8 @@ const ICONS = {
   star: SV('<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>'),
   starFill: '<svg class="i" viewBox="0 0 24 24" style="fill:currentColor"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>',
   clock: SV('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  check: SV('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  undo: SV('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'),
   shield: SV('<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>'),
   copy: SV('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>'),
   user: SV('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),

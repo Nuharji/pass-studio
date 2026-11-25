@@ -61,6 +61,9 @@ struct Item {
     otp: bool,
     notes: bool,
     issuer: String,
+    /// Backup codes: still unused / all.
+    backup: usize,
+    backup_total: usize,
     /// Attached files.
     files: usize,
     /// Password strength 0–4 (only when there is one).
@@ -81,6 +84,7 @@ fn items(o: &Open) -> Vec<Item> {
         host: import::host(&e.url).unwrap_or_default(), folder: e.folder.clone(), fav: e.fav,
         pass: !e.pass.is_empty(), otp: e.otp.is_some(), notes: !e.notes.trim().is_empty(),
         issuer: e.otp.as_ref().map(|o| o.issuer.clone()).unwrap_or_default(),
+        backup: e.backup_left(), backup_total: e.backup.len(),
         files: e.files.len(),
         score: if e.pass.is_empty() { 0 } else { gen::strength(&e.pass).score },
         reused: if e.pass.is_empty() { 0 } else { es.iter().filter(|x| x.id != e.id && x.pass == e.pass).count() },
@@ -275,6 +279,26 @@ fn file_delete(state: State<Vault>, id: String, file: String) -> Result<Vec<Item
     })
 }
 
+/// The backup codes in what the user pasted into the form (codes that were there before keep their "used" mark).
+#[tauri::command]
+fn backup_parse(text: String, old: Vec<vault::BackupCode>) -> Vec<vault::BackupCode> {
+    let text = Zeroizing::new(text);
+    vault::parse_backup(&text, &old)
+}
+
+/// Marks a backup code as used (or unused again).
+#[tauri::command]
+fn backup_use(state: State<Vault>, id: String, index: usize, used: bool) -> Result<Saved, String> {
+    with(&state, |o| {
+        let mut e = o.find(&id).cloned().ok_or("gone")?;
+        let b = e.backup.get_mut(index).ok_or("gone")?;
+        b.used = if used { vault::now() } else { 0 };
+        let id = o.put(e);
+        let merged = o.save()?;
+        Ok(Saved { id, items: items(o), merged })
+    })
+}
+
 /* ---------- Authenticator codes ---------- */
 
 #[derive(Serialize)]
@@ -349,7 +373,7 @@ fn copy_for(app: &AppHandle, text: Zeroizing<String>, clear: u64) -> Result<(), 
     Ok(())
 }
 
-/// Copies a field of an entry: "user", "pass", "url", "notes" or "otp" (the current code).
+/// Copies a field of an entry: "user", "pass", "url", "notes", "otp" (the current code) or "backup:<n>" (a backup code).
 #[tauri::command]
 fn copy_field(app: AppHandle, state: State<Vault>, id: String, field: String, clear: u64) -> Result<(), String> {
     let (text, secret) = with(&state, |o| {
@@ -360,6 +384,10 @@ fn copy_field(app: AppHandle, state: State<Vault>, id: String, field: String, cl
             "pass" => (e.pass.clone(), true),
             "notes" => (e.notes.clone(), true),
             "otp" => (e.otp.as_ref().and_then(|x| otp::code_at(x, otp::unix_now())).ok_or("otp-bad")?, true),
+            f if f.starts_with("backup:") => {
+                let n: usize = f[7..].parse().map_err(|_| format!("unknown field {field}"))?;
+                (e.backup.get(n).ok_or("gone")?.code.clone(), true)
+            }
             _ => return Err(format!("unknown field {field}")),
         })
     })?;
@@ -555,6 +583,8 @@ fn main() {
             entry_save,
             entry_delete,
             entry_fav,
+            backup_parse,
+            backup_use,
             file_attach,
             file_save,
             file_delete,
@@ -619,12 +649,14 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let mut o = vault::create(&d.join("v.pstudio"), "pw", vault::Kdf { m: 8 * 1024, t: 1, p: 1 }).unwrap();
         let otp = otp::parse("otpauth://totp/Mail:me?secret=JBSWY3DPEHPK3PXP").unwrap();
-        o.put(Entry { title: "A".into(), url: "https://www.mail.de/login".into(), pass: "Geheim-Passwort-42".into(), notes: "PIN 1234".into(), otp: Some(otp), ..Default::default() });
+        o.put(Entry { title: "A".into(), url: "https://www.mail.de/login".into(), pass: "Geheim-Passwort-42".into(), notes: "PIN 1234".into(), otp: Some(otp),
+            backup: vault::parse_backup("rescue-777\nrescue-888", &[]), ..Default::default() });
         o.put(Entry { title: "B".into(), pass: "Geheim-Passwort-42".into(), ..Default::default() });
         o.put(Entry { title: "C".into(), pass: "123456".into(), ..Default::default() });
         let list = items(&o);
         let json = serde_json::to_string(&list).unwrap();
-        assert!(!json.contains("Geheim") && !json.contains("JBSWY") && !json.contains("1234"), "{json}");
+        assert!(!json.contains("Geheim") && !json.contains("JBSWY") && !json.contains("1234") && !json.contains("rescue"), "{json}");
+        assert_eq!((list[0].backup, list[0].backup_total, list[1].backup_total), (2, 2, 0));
         assert_eq!(list[0].host, "mail.de");
         assert!(list[0].otp && list[0].notes && list[0].pass);
         assert_eq!(list[0].issuer, "Mail");
