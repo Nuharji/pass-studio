@@ -12,6 +12,9 @@
 - New: **attached files** — keep files (recovery keys, scans, certificates …) in an entry, encrypted inside the vault
   (up to 10 MB each, 50 MB in all); attach with the button or by dropping files on the entry, “Save as …” writes a
   readable copy (with a warning), remove with the bin.
+- New: **passkeys** — a login can note where its passkey is kept (device, security key, other password manager); the
+  security check no longer counts it as “without 2FA”, the CSV export adds it to the notes. Pass Studio does not keep or
+  use the passkey itself.
 
 ## 0.2.0 — 2026-11-17
 - New: theme **Proton** — dark violet-grey with a violet accent, and the app logo in the violet fade of the Proton apps (menu bar, start page, Dock / taskbar).

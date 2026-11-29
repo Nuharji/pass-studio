@@ -162,6 +162,10 @@ pub struct Entry {
     pub folder: String,
     #[serde(default)]
     pub fav: bool,
+    /// Where this login's passkey is kept ("iPhone · iCloud Keychain", "YubiKey 5C" …); empty = none. Pass Studio
+    /// keeps no passkey itself (the private key stays in the device / the system), only the note where it is.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub passkey: String,
     #[serde(default)]
     pub otp: Option<Otp>,
     #[serde(default)]
@@ -654,6 +658,15 @@ mod tests {
         let s = serde_json::to_string(&v).unwrap();
         assert!(s.contains("\"color\":\"red\"") && s.contains("\"tags\":[\"x\"]"), "{s}");
         assert_eq!(v.entries[0].kind, "login");
+    }
+
+    #[test]
+    fn passkey_note() {
+        let e: Entry = serde_json::from_str(r#"{"id":"a","title":"T","passkey":"YubiKey 5C"}"#).unwrap();
+        assert_eq!(e.passkey, "YubiKey 5C");
+        assert!(serde_json::to_string(&e).unwrap().contains("\"passkey\":\"YubiKey 5C\""));
+        // Without one the file stays as older versions wrote it.
+        assert!(!serde_json::to_string(&entry("x", "y")).unwrap().contains("passkey"));
     }
 
     #[test]

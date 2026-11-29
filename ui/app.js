@@ -177,7 +177,7 @@ function paintCodes() {
 
 /* ================= Filtering ================= */
 const VIEWS = ['all', 'fav', 'logins', 'notes', 'codes', 'security'];
-const isWeak = i => i.pass && i.score <= 1, isOld = i => i.pass && i.age >= 365, no2fa = i => i.kind === 'login' && i.pass && !i.otp;
+const isWeak = i => i.pass && i.score <= 1, isOld = i => i.pass && i.age >= 365, no2fa = i => i.kind === 'login' && i.pass && !i.otp && !i.passkey;
 const SEC = {weak: isWeak, reused: i => i.reused > 0, old: isOld, no2fa};
 function inView(i, v = view) {
   if (v === 'fav') return i.fav;
@@ -320,6 +320,8 @@ function renderDetail() {
     }
     if (e.otp) rows += `<div class="f" data-code="${esc(e.id)}"><div class="grow"><div class="lab">${esc(t('field.otp'))}</div><div class="code">${codes[e.id] ? esc(fmtCode(codes[e.id].code)) : '··· ···'}</div><div class="code-next"></div></div>${ring(codes[e.id])}${btn('copyCode', 'copy')}</div>`;
     if (e.url) rows += f(t('field.url'), esc(e.url), btn('openSite', 'external') + `<button class="ibtn" data-copy-field="url" title="${esc(t('a.copyUrl'))}">${ICONS.copy}</button>`);
+    // Passkey: only where it is kept — the key itself stays in that device / password manager.
+    if (e.passkey) rows += f(t('field.passkey'), `${esc(e.passkey)}<div class="lab">${esc(t('detail.passkeyHint'))}</div>`, '');
   }
   let warn = '';
   if (i.pass && (isWeak(i) || i.reused)) warn = `<div class="warnbox">${esc([isWeak(i) ? t('detail.weak') : '', i.reused ? t('detail.reused', {n: i.reused}) : ''].filter(Boolean).join(' '))}</div>`;
@@ -397,11 +399,12 @@ function startEdit(kind) {
   if (kind) {
     mode = 'new'; selId = null; entry = null;
     $$('#listBox [data-id]').forEach(el => el.classList.remove('sel'));
-    draft = {id: '', kind, title: '', user: '', pass: '', url: '', notes: '', folder: view.startsWith('folder:') ? view.slice(7) : '', fav: view === 'fav', otp: null, backup: []};
+    draft = {id: '', kind, title: '', user: '', pass: '', url: '', notes: '', folder: view.startsWith('folder:') ? view.slice(7) : '', fav: view === 'fav', otp: null, backup: [], passkey: ''};
   } else {
     if (!entry) return;
     mode = 'edit'; draft = JSON.parse(JSON.stringify(entry));
     if (!draft.backup) draft.backup = [];
+    if (!draft.passkey) draft.passkey = '';
   }
   formDirty = false;
   if (!settings.dock) { settings.dock = true; applySettings(); }
@@ -419,6 +422,7 @@ function renderForm() {
       + inp('fAutotype', 'autotype', t('field.autotype')) + '<div class="hint" id="fAtInfo" style="font-size:11px;margin-top:4px"></div>'
       + `<label class="lbl" for="fOtp">${esc(t('field.otp'))}</label><div class="inrow"><input class="field-in mono" id="fOtp" placeholder="${esc(t('form.otpPlaceholder'))}" value="${esc(d.otp ? d.otp.secret : '')}" autocomplete="off" spellcheck="false">
         ${ib('fQrClip', 'paste', t('a.qrFromClipboard'))}${ib('fQrFile', 'image', t('a.qrFromFile'))}</div><div id="fOtpInfo"></div>`
+      + inp('fPasskey', 'passkey', t('field.passkey')) + `<p class="hint" style="margin:4px 0 0">${esc(t('form.passkeyHint'))}</p>`
       + `<label class="lbl" for="fBackup">${esc(t('field.backup'))}</label><textarea id="fBackup" class="mono" spellcheck="false" rows="3" placeholder="${esc(t('form.backupPlaceholder'))}">${esc(d.backup.map(b => b.code).join('\n'))}</textarea>
         <p class="hint" style="margin:4px 0 0">${esc(t('form.backupHint'))}</p>`}
     <label class="lbl" for="fNotes">${esc(t(note ? 'field.content' : 'field.notes'))}</label><textarea id="fNotes" data-k="notes" spellcheck="${note}" rows="${note ? 12 : 4}">${esc(d.notes)}</textarea>
@@ -445,6 +449,7 @@ function renderForm() {
     $('#fAutotype').placeholder = AUTOTYPE_DEFAULT; $('#fAutotype').classList.add('mono'); autotypeChanged();
     $('#fQrFile').onclick = () => qrInto('file');
     meter(d.pass, $('#fStrength'));
+    $('#fPasskey').placeholder = t('form.passkeyPlaceholder');
     showOtpInfo();
   }
 }
@@ -511,7 +516,7 @@ async function saveDraft() {
   const d = draft, err = $('#fErr');
   if (d.otp && d.otp.bad) return err.textContent = t('err.otp-bad');
   if (!d.title.trim() && !d.url.trim() && !d.user.trim()) return err.textContent = t('form.needTitle');
-  const out = {...d, title: d.title.trim(), user: d.user.trim(), url: d.url.trim(), folder: d.folder.trim()};
+  const out = {...d, title: d.title.trim(), user: d.user.trim(), url: d.url.trim(), folder: d.folder.trim(), passkey: (d.passkey || '').trim()};
   if (!out.otp) out.otp = null;
   const bkIn = $('#fBackup');
   if (bkIn) { try { out.backup = await invoke('backup_parse', {text: bkIn.value, old: d.backup || []}); } catch (e) { return err.textContent = errText(e); } }

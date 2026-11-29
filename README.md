@@ -16,6 +16,9 @@ controls as the other Studio apps.
 - **Attached files** — files in an entry (recovery keys, scans, certificates …), encrypted in the vault file like
   everything else; attach from a dialog or by dropping them on the entry, “Save as …” to get one out (up to 10 MB per
   file, 50 MB in all)
+- **Passkeys** — per login a note where its passkey is kept (iPhone / iCloud Keychain, a YubiKey, another password
+  manager …); such a login no longer counts as “without 2FA”. Pass Studio does not store or use passkeys itself — the
+  private key never leaves that device (a desktop app can't be the system's passkey provider)
 - **Authenticator (TOTP, RFC 6238)** — six or eight digits, 30 / 60 s, SHA1 / SHA256 / SHA512; from the secret, an
   `otpauth://` link, a **QR code in a screenshot** (file or clipboard) or a **Google Authenticator export**
   (`otpauth-migration://`, several accounts at once); codes with countdown, the next one in the last seconds;

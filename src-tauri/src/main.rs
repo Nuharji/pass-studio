@@ -67,6 +67,8 @@ struct Item {
     backup_total: usize,
     /// Attached files.
     files: usize,
+    /// The login also has a passkey (somewhere else; see Entry::passkey).
+    passkey: bool,
     /// Password strength 0–4 (only when there is one).
     score: u8,
     /// Other entries with the same password.
@@ -87,6 +89,7 @@ fn items(o: &Open) -> Vec<Item> {
         issuer: e.otp.as_ref().map(|o| o.issuer.clone()).unwrap_or_default(),
         backup: e.backup_left(), backup_total: e.backup.len(),
         files: e.files.len(),
+        passkey: !e.passkey.trim().is_empty(),
         score: if e.pass.is_empty() { 0 } else { gen::strength(&e.pass).score },
         reused: if e.pass.is_empty() { 0 } else { es.iter().filter(|x| x.id != e.id && x.pass == e.pass).count() },
         age: (now - e.history.first().map(|h| h.until).unwrap_or(e.created)).max(0) / 86_400_000,
