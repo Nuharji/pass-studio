@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-11-30
 - New: **Auto-Type** — fills in a login without the clipboard: click into the login field (browser or any app), switch
   to Pass Studio and press “Auto-Type” (Ctrl / Cmd+Shift+V, also in the right-click menu): Pass Studio steps back and
   types username, Tab, password, Enter into that window. An entry can have its own sequence (`{USERNAME}`,
@@ -15,6 +15,7 @@
 - New: **passkeys** — a login can note where its passkey is kept (device, security key, other password manager); the
   security check no longer counts it as “without 2FA”, the CSV export adds it to the notes. Pass Studio does not keep or
   use the passkey itself.
+- Fixed: with many open tabs the right panel / dock no longer gets pushed out of the window (layouts with the panels beside the work area, e.g. Focus, Proton, Custom).
 
 ## 0.2.0 — 2026-11-17
 - New: theme **Proton** — dark violet-grey with a violet accent, and the app logo in the violet fade of the Proton apps (menu bar, start page, Dock / taskbar).
