@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- New: **Auto-Type** — fills in a login without the clipboard: click into the login field (browser or any app), switch
+  to Pass Studio and press “Auto-Type” (Ctrl / Cmd+Shift+V, also in the right-click menu): Pass Studio steps back and
+  types username, Tab, password, Enter into that window. An entry can have its own sequence (`{USERNAME}`,
+  `{PASSWORD}`, `{TOTP}`, `{TAB}`, `{ENTER}`, `{DELAY 500}` …); username, password or code alone are in the Edit menu.
+  macOS asks once for the Accessibility permission.
 - New: **backup codes** — keep the one-time recovery codes of a site's 2FA with the login: paste them as the site
   shows them (numbering and columns are understood), show / copy each one, mark it as used; a warning when only two
   are left. The CSV export puts the unused ones at the end of the notes.

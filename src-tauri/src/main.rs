@@ -7,6 +7,7 @@
 //! after a while.
 
 mod appicon;
+mod autotype;
 mod gen;
 mod import;
 mod mcp;
@@ -401,6 +402,38 @@ fn copy_text(app: AppHandle, text: String, clear: u64) -> Result<(), String> { c
 /* ---------- Generator ---------- */
 
 #[tauri::command]
+/* ---------- Auto-Type: typed into the window in front, not via the clipboard ---------- */
+
+/// Types an entry into the window that was in front before Pass Studio: `what` is "all" (its sequence, by default
+/// username Tab password Enter), "user", "pass" or "otp". Pass Studio steps back (macOS: hides, else minimizes) so the
+/// focus returns there, waits `delay` ms and types. If typing fails, the window comes back with the error.
+#[tauri::command]
+async fn auto_type(app: AppHandle, window: WebviewWindow, state: State<'_, Vault>, id: String, what: String, delay: u64) -> Result<(), String> {
+    let steps = with(&state, |o| autotype::steps_for(o.find(&id).ok_or("gone")?, &what))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        // Ask for the permission first, while the window is still there to show the answer.
+        let mut kb = autotype::keyboard()?;
+        #[cfg(target_os = "macos")]
+        app.hide().map_err(|e| e.to_string())?;
+        #[cfg(not(target_os = "macos"))]
+        { let _ = &app; window.minimize().map_err(|e| e.to_string())?; }
+        std::thread::sleep(std::time::Duration::from_millis(delay.clamp(200, 10_000)));
+        let r = autotype::type_steps(&mut kb, &steps);
+        drop(steps);
+        if r.is_err() {
+            #[cfg(target_os = "macos")]
+            let _ = app.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+        r
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// Checks an Auto-Type sequence from the form: None = fine, else the placeholder that is not known.
+#[tauri::command]
+fn autotype_check(seq: String) -> Option<String> { autotype::check(&seq) }
+
 fn gen_password(opts: gen::Opts) -> String { gen::password(&opts) }
 
 #[tauri::command]
@@ -598,6 +631,8 @@ fn main() {
             gen_password,
             gen_pin,
             strength,
+            auto_type,
+            autotype_check,
             import_csv,
             import_otps,
             export_csv,

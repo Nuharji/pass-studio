@@ -25,6 +25,12 @@ controls as the other Studio apps.
 - **Copying** — username, password, code, address; passwords and codes leave the clipboard again after 10–90 s
 - **Password generator** — length, letters / digits / symbols, no look-alikes, PINs; strength estimate
 - **Security check** — weak, reused and old passwords, logins without 2FA, with a score
+- **Auto-Type** — click into a login form (browser or any app), then “Auto-Type” in Pass Studio (Ctrl / Cmd+Shift+V):
+  Pass Studio steps back and types username, Tab, password, Enter into that window — nothing goes over the clipboard.
+  Per entry an own sequence, KeePass-like: `{USERNAME}` `{PASSWORD}` `{TOTP}` `{TITLE}` `{URL}`, keys `{TAB}`
+  `{ENTER}` `{SPACE}` … (`{TAB 2}` = twice), `{DELAY 500}` waits. macOS: allow Pass Studio once under System
+  Settings → Privacy & Security → Accessibility (again after an update, the app is not notarized); Linux: X11 (on
+  Wayland only into X11 / XWayland windows)
 - **Import / export** — CSV from Bitwarden, Chrome / Edge / Brave, Firefox, Safari / Apple Passwords, 1Password,
   KeePass and others (columns found by name, duplicates skipped); CSV export (with a warning: it is readable)
 - **Two computers** — when the file changed elsewhere, the changes are merged before saving (per entry the newer one
@@ -59,7 +65,7 @@ ui/                 index.html, app.js — the window; native.js, applogo.js, au
                     layouts.css (the same in every Studio app)
 src-tauri/src/      main.rs — commands (vault, entries, codes, clipboard, import / export); vault.rs — the encrypted file and
                     merging; otp.rs — TOTP, otpauth links, Google export; qr.rs — QR codes from pictures and for the phone;
-                    gen.rs — generator and strength; import.rs — CSV in / out; mcp.rs, mcp_tools.rs — MCP server;
+                    gen.rs — generator and strength; import.rs — CSV in / out; autotype.rs — Auto-Type sequences and typing; mcp.rs, mcp_tools.rs — MCP server;
                     shared.rs — theme / layout / language shared by the Studio apps; appicon.rs — Dock icon follows the theme
 src-tauri/i18n/     en.json, de.json — all texts
 ```

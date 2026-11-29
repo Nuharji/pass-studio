@@ -35,7 +35,7 @@ const errText = e => { const s = String(e && e.message || e); return I18N.en['er
 
 /* ================= Settings and state ================= */
 const THEMES = ['dark', 'light', 'github', 'github-dark', 'cli', 'cli-amber', 'cli-cyan', 'cli-magenta', 'cli-white', 'midnight', 'dusk', 'graphite', 'contrast', 'sand', 'rose', 'proton'];
-const DEF = {keys: {}, autoHide: false, lang: 'auto', theme: 'dark', side: true, dock: true, lockMin: 5, lockOnHide: false, clearSec: 30,
+const DEF = {keys: {}, autoHide: false, lang: 'auto', theme: 'dark', side: true, dock: true, lockMin: 5, lockOnHide: false, clearSec: 30, typeDelay: 500,
   gen: {length: 20, lower: true, upper: true, digits: true, symbols: true, easy: false}, genPin: false, pinLen: 6};
 let settings = {...DEF}, recent = [], lastVault = '', booted = false;
 const effectiveLang = () => settings.lang === 'auto' ? ((navigator.language || 'en').toLowerCase().startsWith('de') ? 'de' : 'en') : settings.lang;
@@ -339,7 +339,7 @@ function renderDetail() {
     (e.kind === 'note' ? btn('toggleNotes', shown.has('notes') ? 'eyeOff' : 'eye', t(shown.has('notes') ? 'detail.hide' : 'detail.show')) : '') + `<button class="ibtn" data-copy-field="notes" title="${esc(t('a.copyNotes'))}">${ICONS.copy}</button>`)}</div>` : '';
   box.innerHTML = `<div class="detail"><div class="d-head">${avatar(i, true)}<div class="flex"><h2>${esc(e.title)}</h2><div class="sub">${esc(e.kind === 'note' ? t('kind.note') : i.host || t('kind.login'))}${e.folder ? ' · ' + esc(e.folder) : ''}</div></div>
     <button class="ibtn" data-act="toggleFav" title="${esc(tip('toggleFav'))}">${e.fav ? ICONS.starFill : ICONS.star}</button></div>
-    <div class="d-actions"><button class="btn-sm primary" data-act="editEntry">${esc(t('a.editEntry'))}</button>${e.otp ? `<button class="btn-sm" data-act="showQr">${esc(t('a.showQr'))}</button>` : ''}
+    <div class="d-actions"><button class="btn-sm primary" data-act="editEntry">${esc(t('a.editEntry'))}</button>${e.kind !== 'note' && (e.user || e.pass) ? `<button class="btn-sm" data-act="autoType" title="${esc(tip('autoType') + ' — ' + t('autotype.hint'))}">${esc(t('a.autoType'))}</button>` : ''}${e.otp ? `<button class="btn-sm" data-act="showQr">${esc(t('a.showQr'))}</button>` : ''}
     ${e.history && e.history.length ? `<button class="btn-sm" data-act="showHistory">${esc(t('a.showHistory'))} (${e.history.length})</button>` : ''}<button class="btn-sm" data-act="attachFile" title="${esc(t('files.hint'))}">${esc(t('a.attachFile'))}</button><span class="flex"></span><button class="btn-sm" data-act="deleteEntry">${esc(t('a.deleteEntry'))}</button></div>
     ${warn}${rows ? `<div class="fieldset">${rows}</div>` : ''}${backup}${notes}${files}
     <div class="d-meta">${esc(t('detail.created', {d: fmtDate(e.created)}))}<br>${esc(t('detail.updated', {d: fmtDate(e.updated)}))}${i.pass ? `<br>${esc(t('detail.strength'))}: ${esc(t('strength.' + i.score))}` : ''}</div></div>`;
@@ -419,6 +419,7 @@ function renderForm() {
       + `<label class="lbl" for="fOtp">${esc(t('field.otp'))}</label><div class="inrow"><input class="field-in mono" id="fOtp" placeholder="${esc(t('form.otpPlaceholder'))}" value="${esc(d.otp ? d.otp.secret : '')}" autocomplete="off" spellcheck="false">
         ${ib('fQrClip', 'paste', t('a.qrFromClipboard'))}${ib('fQrFile', 'image', t('a.qrFromFile'))}</div><div id="fOtpInfo"></div>`
       + `<label class="lbl" for="fBackup">${esc(t('field.backup'))}</label><textarea id="fBackup" class="mono" spellcheck="false" rows="3" placeholder="${esc(t('form.backupPlaceholder'))}">${esc(d.backup.map(b => b.code).join('\n'))}</textarea>
+      + inp('fAutotype', 'autotype', t('field.autotype')) + '<div class="hint" id="fAtInfo" style="font-size:11px;margin-top:4px"></div>'
         <p class="hint" style="margin:4px 0 0">${esc(t('form.backupHint'))}</p>`}
     <label class="lbl" for="fNotes">${esc(t(note ? 'field.content' : 'field.notes'))}</label><textarea id="fNotes" data-k="notes" spellcheck="${note}" rows="${note ? 12 : 4}">${esc(d.notes)}</textarea>
     <label class="lbl" for="fFolder">${esc(t('field.folder'))}</label><input class="field-in" id="fFolder" data-k="folder" list="folderList" value="${esc(d.folder)}" placeholder="${esc(t('form.noFolder'))}">
@@ -436,6 +437,7 @@ function renderForm() {
   $('#fFav').onchange = e => { d.fav = e.target.checked; formDirty = true; };
   form.onsubmit = e => { e.preventDefault(); saveDraft(); };
   $('#fCancel').onclick = () => cancelEdit();
+    if (e.target.id === 'fAutotype') autotypeChanged();
   if (!note) {
     $('#fEye').onclick = () => { const p = $('#fPass'); p.type = p.type === 'password' ? 'text' : 'password'; $('#fEye').innerHTML = ICONS[p.type === 'password' ? 'eye' : 'eyeOff']; };
     $('#fGen').onclick = () => openGenerator(pw => { d.pass = pw; $('#fPass').value = pw; $('#fPass').type = 'text'; formDirty = true; meter(pw, $('#fStrength')); });
@@ -444,12 +446,26 @@ function renderForm() {
     meter(d.pass, $('#fStrength'));
     showOtpInfo();
   }
+    $('#fAutotype').placeholder = AUTOTYPE_DEFAULT; $('#fAutotype').classList.add('mono'); autotypeChanged();
 }
 let otpT = 0;
 function otpChanged() {
   clearTimeout(otpT);
   otpT = setTimeout(async () => {
     const v = $('#fOtp') ? $('#fOtp').value.trim() : '';
+/* Auto-Type sequence (autotype.rs): empty = the default; an unknown placeholder is shown right away. */
+const AUTOTYPE_DEFAULT = '{USERNAME}{TAB}{PASSWORD}{ENTER}';
+let atT = 0;
+function autotypeChanged() {
+  clearTimeout(atT);
+  atT = setTimeout(async () => {
+    const box = $('#fAtInfo'), v = $('#fAutotype') ? $('#fAutotype').value.trim() : '';
+    if (!box) return;
+    const bad = v && invoke ? await invoke('autotype_check', {seq: v}).catch(() => null) : null;
+    box.textContent = bad ? t('form.autotypeBad', {x: bad}) : t('form.autotypeHint');
+    box.className = bad ? 'err' : 'hint';
+  }, 150);
+}
     if (!v) { draft.otp = null; return showOtpInfo(); }
     try {
       const list = await invoke('otp_parse', {text: v});
@@ -539,6 +555,16 @@ async function copyField(field, id = selId) {
     await invoke('copy_field', {id, field, clear: settings.clearSec});
     const secret = ['pass', 'otp', 'notes'].includes(field) || field.startsWith('backup:');
     toast(t('toast.copied.' + field.split(':')[0]) + (secret && settings.clearSec ? ' ' + t('toast.clears', {n: settings.clearSec}) : ''));
+/* Auto-Type: Pass Studio steps back, the window in front before gets the focus again and the entry is typed there. */
+async function autoType(what = 'all', id = selId) {
+  if (!id || !invoke) return;
+  toast(t('autotype.going'));
+  try { await invoke('auto_type', {id, what, delay: settings.typeDelay}); }
+  catch (e) {
+    const s = String(e && e.message || e);
+    toast(s.startsWith('autotype-bad:') ? t('err.autotype-bad', {x: s.slice(13)}) : errText(e));
+  }
+}
     clipNote(secret);
   } catch (e) { toast(errText(e)); }
 }
@@ -708,6 +734,7 @@ const A = {
   toggleBackup: () => { shown.has('backup') ? shown.delete('backup') : shown.add('backup'); renderDetail(); },
   showQr: () => showQr(), showHistory: () => showHistory(), attachFile: () => attachFiles(),
   search: () => { const q = $('#q'); q.focus(); q.select(); },
+  autoType: () => autoType('all'), autoTypeUser: () => autoType('user'), autoTypePass: () => autoType('pass'), autoTypeCode: () => autoType('otp'),
   generator: () => openGenerator(null),
   addCode: () => addCodeDialog(),
   qrFromFile: async () => { const r = await readQr('file'); if (r) { closeModal(true); importOtpTexts(r); } },
@@ -741,7 +768,8 @@ const A = {
 const MENUS = [
   ['file', [['newVault'], ['openVault', 'Ctrl+O'], ['lock', 'Ctrl+L'], '-', ['importCsv', 'Ctrl+I'], ['addCode'], ['qrFromClipboard'], ['qrFromFile'], '-', ['exportCsv'], '-', ['changePassword'], ['revealVault']]],
   ['edit', [['newLogin', 'Ctrl+N'], ['newNote', 'Ctrl+Shift+N'], ['editEntry', 'Ctrl+E'], ['deleteEntry', 'Delete', null, false, ['Backspace']], ['toggleFav', 'Ctrl+D'], ['attachFile'], '-',
-    ['copyUser', 'Ctrl+B'], ['copyPass', 'Ctrl+Shift+C'], ['copyCode', 'Ctrl+Shift+K'], ['openSite', 'Ctrl+Shift+O'], '-', ['search', 'Ctrl+F'], ['generator', 'Ctrl+G']]],
+    ['copyUser', 'Ctrl+B'], ['copyPass', 'Ctrl+Shift+C'], ['copyCode', 'Ctrl+Shift+K'], ['openSite', 'Ctrl+Shift+O'], '-',
+    ['autoType', 'Ctrl+Shift+V'], ['autoTypeUser'], ['autoTypePass'], ['autoTypeCode'], '-', ['search', 'Ctrl+F'], ['generator', 'Ctrl+G']]],
   ['view', [['viewAll', 'Ctrl+1', () => view === 'all'], ['viewFav', 'Ctrl+2', () => view === 'fav'], ['viewLogins', 'Ctrl+3', () => view === 'logins'], ['viewNotes', 'Ctrl+4', () => view === 'notes'],
     ['viewCodes', 'Ctrl+5', () => view === 'codes'], ['viewSecurity', 'Ctrl+6', () => view === 'security'], '-',
     ['toggleSide', 'Ctrl+Shift+\\', () => settings.side], ['togglePanels', 'Ctrl+\\', () => settings.dock], ['toggleAutoHide', null, () => settings.autoHide]]],
@@ -765,6 +793,8 @@ const NEEDS = {
 };
 const allowed = act => !NEEDS[act] || !!NEEDS[act]();
 function run(act) { if (A[act] && allowed(act)) A[act](); }
+  autoType: () => hasSel() && sel().kind !== 'note' && (!!sel().user || sel().pass), autoTypeUser: () => hasSel() && !!sel().user,
+  autoTypePass: () => hasSel() && sel().pass, autoTypeCode: () => hasSel() && sel().otp,
 function syncDisabled() { $$('[data-act]').forEach(b => { if (A[b.dataset.act]) b.disabled = !allowed(b.dataset.act); }); $('#q').disabled = !unlocked(); }
 const KEYMAP = {};
 function buildKeymap() {
@@ -928,6 +958,8 @@ function renderSettings() {
     keys: '<div id="keysBox"></div>'
   };
   const sections = ['general', 'appearance', 'security', 'keys'];
+      <h3>${esc(t('set.typeDelay'))}</h3><p class="hint">${esc(t('set.typeDelayHint'))}</p>
+      <select class="wide-sel" data-num="typeDelay">${[300, 500, 1000, 2000, 3000, 5000].map(ms => opt(ms, t('set.secondsPlain', {n: (ms / 1000).toLocaleString(loc())}), settings.typeDelay)).join('')}</select>
   $('#modalTitle').textContent = t('set.title');
   $('#modalBody').innerHTML = `<div class="prefs"><nav>${sections.map(k =>
     `<button data-sec="${k}" class="${k === prefsSection ? 'active' : ''}">${esc(t('set.' + k))}</button>`).join('')}</nav><section>${body[prefsSection]}</section></div>`;
@@ -1031,14 +1063,14 @@ if (window.__TAURI__) window.__TAURI__.event.listen('tauri://drag-drop', ev => {
       if (r.dataset.id !== selId) select(r.dataset.id);
       const i = items.find(x => x.id === r.dataset.id); if (!i) return null;
       const en = (act, ok) => ({...item(act), enabled: ok});
-      return [en('copyUser', !!i.user), en('copyPass', i.pass), en('copyCode', i.otp), en('openSite', !!i.url), null, en('editEntry', true), en('toggleFav', true), null, en('deleteEntry', true)];
+      return [en('copyUser', !!i.user), en('copyPass', i.pass), en('copyCode', i.otp), en('openSite', !!i.url), null, en('autoType', i.kind !== 'note' && (!!i.user || i.pass)), null, en('editEntry', true), en('toggleFav', true), null, en('deleteEntry', true)];
     }
     if (e.target.closest('#listBox') && unlocked()) return [item('newLogin'), item('newNote'), item('addCode'), null, item('importCsv')];
     return null;
   });
   Native.setHandler(id => {
     // The menu was opened on a row that is selected now; the actions use it.
-    if (A[id]) { if (['copyUser', 'copyPass', 'copyCode', 'openSite', 'editEntry', 'toggleFav', 'deleteEntry'].includes(id) && mode !== 'view') return; A[id](); }
+    if (A[id]) { if (['copyUser', 'copyPass', 'copyCode', 'openSite', 'autoType', 'editEntry', 'toggleFav', 'deleteEntry'].includes(id) && mode !== 'view') return; A[id](); }
   });
 }
 /* Another computer may have changed the file (iCloud Drive, OneDrive …): take it in when the window gets the focus. */
