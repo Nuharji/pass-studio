@@ -169,13 +169,13 @@ pub struct Entry {
     /// Backup codes for the second factor.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub backup: Vec<BackupCode>,
+    /// The entry's own Auto-Type sequence (autotype.rs); empty = the default.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub autotype: String,
     /// Attached files. Only `attach` / `detach` change them: what the window sends back is ignored.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<Attachment>,
     #[serde(default)]
-    /// The entry's own Auto-Type sequence (autotype.rs); empty = the default.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub autotype: String,
     pub created: i64,
     #[serde(default)]
     pub updated: i64,

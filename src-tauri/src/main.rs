@@ -399,9 +399,6 @@ fn copy_field(app: AppHandle, state: State<Vault>, id: String, field: String, cl
 #[tauri::command]
 fn copy_text(app: AppHandle, text: String, clear: u64) -> Result<(), String> { copy_for(&app, Zeroizing::new(text), clear) }
 
-/* ---------- Generator ---------- */
-
-#[tauri::command]
 /* ---------- Auto-Type: typed into the window in front, not via the clipboard ---------- */
 
 /// Types an entry into the window that was in front before Pass Studio: `what` is "all" (its sequence, by default
@@ -434,6 +431,9 @@ async fn auto_type(app: AppHandle, window: WebviewWindow, state: State<'_, Vault
 #[tauri::command]
 fn autotype_check(seq: String) -> Option<String> { autotype::check(&seq) }
 
+/* ---------- Generator ---------- */
+
+#[tauri::command]
 fn gen_password(opts: gen::Opts) -> String { gen::password(&opts) }
 
 #[tauri::command]
@@ -628,11 +628,11 @@ fn main() {
             qr_from_clipboard,
             copy_field,
             copy_text,
+            auto_type,
+            autotype_check,
             gen_password,
             gen_pin,
             strength,
-            auto_type,
-            autotype_check,
             import_csv,
             import_otps,
             export_csv,

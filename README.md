@@ -22,15 +22,15 @@ controls as the other Studio apps.
   **QR code for the phone** to move an account to another app
 - **Backup codes** — the one-time recovery codes a site gives for its 2FA, kept with the login (paste them as the
   site shows them); hidden until shown, copy one, mark it as used; a warning when only two are left
-- **Copying** — username, password, code, address; passwords and codes leave the clipboard again after 10–90 s
-- **Password generator** — length, letters / digits / symbols, no look-alikes, PINs; strength estimate
-- **Security check** — weak, reused and old passwords, logins without 2FA, with a score
 - **Auto-Type** — click into a login form (browser or any app), then “Auto-Type” in Pass Studio (Ctrl / Cmd+Shift+V):
   Pass Studio steps back and types username, Tab, password, Enter into that window — nothing goes over the clipboard.
   Per entry an own sequence, KeePass-like: `{USERNAME}` `{PASSWORD}` `{TOTP}` `{TITLE}` `{URL}`, keys `{TAB}`
   `{ENTER}` `{SPACE}` … (`{TAB 2}` = twice), `{DELAY 500}` waits. macOS: allow Pass Studio once under System
   Settings → Privacy & Security → Accessibility (again after an update, the app is not notarized); Linux: X11 (on
   Wayland only into X11 / XWayland windows)
+- **Copying** — username, password, code, address; passwords and codes leave the clipboard again after 10–90 s
+- **Password generator** — length, letters / digits / symbols, no look-alikes, PINs; strength estimate
+- **Security check** — weak, reused and old passwords, logins without 2FA, with a score
 - **Import / export** — CSV from Bitwarden, Chrome / Edge / Brave, Firefox, Safari / Apple Passwords, 1Password,
   KeePass and others (columns found by name, duplicates skipped); CSV export (with a warning: it is readable)
 - **Two computers** — when the file changed elsewhere, the changes are merged before saving (per entry the newer one
