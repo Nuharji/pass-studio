@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+- New: **the layouts are now really built differently**, not just other corners: **Modern** has one bar for menu and
+  options and the tools as a dock below the work area; **CLI** puts the menu as a status line at the bottom (like tmux)
+  and starts the options bar with a prompt; **Focus** has one slim bar and the tool rail waits at the left edge until you
+  point at it; **Mirrored** has the options bar below the work area; **Proton** shows the menus as a list in a sidebar on
+  the left, with the big action button on top. **Custom** combines all of it (menu bar top / bottom / sidebar / pill, one
+  or two bars, options bar top / bottom, tool rail left / right / bottom / floating, corners „Pill“). The previews in the
+  layout picker show the new structure.
+- New: **Knowunity** theme and layout, in the style of the Knowunity app: dark night blue with its lilac accent (dark
+  letters on lilac), pill buttons standing on a ledge, the menus as a floating pill tab bar at the bottom, the work area
+  and panels as big rounded cards, heavy headings. The app logo follows the theme.
+
 ## 0.3.0 — 2026-11-30
 - New: **Auto-Type** — fills in a login without the clipboard: click into the login field (browser or any app), switch
   to Pass Studio and press “Auto-Type” (Ctrl / Cmd+Shift+V, also in the right-click menu): Pass Studio steps back and
